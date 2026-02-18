@@ -4,6 +4,7 @@ from core.controller import RecursiveController
 from config import MISSION
 from core.report import generate_report
 from visualize.tree_viz import visualize_tree
+from core.verify import verify_conclusion   # <-- ADD THIS
 
 
 def main():
@@ -18,6 +19,9 @@ def main():
 
     # ---- VISUALIZATION ----
     visualize_tree(tree)
+
+    # ---- SELF VERIFICATION ----
+    verify_conclusion(state)   # <-- ADD THIS
 
 
 if __name__ == "__main__":

@@ -15,13 +15,18 @@ class RecursiveController:
     def run(self):
         current_node = self.tree.root
 
+        last_conf = self.state.reasoning_confidence
+
         while not check_convergence(self.state):
-            print(f"\n--- Iteration {self.state.iteration_count} ---")
+
+            print(f"\n🔁 Iteration {self.state.iteration_count}")
+            print(f"Confidence: {round(self.state.reasoning_confidence,3)}")
+            print(f"Coverage: {round(self.state.coverage,3)}")
 
             sub_questions = generate_subquestions(self.state)
 
             for q in sub_questions:
-                print("Planning:", q)
+                print("\nPlanning:", q)
 
                 # ---- SEARCH ----
                 snippets = search_web(q)
@@ -46,6 +51,8 @@ class RecursiveController:
 
                 elif result == "LOW_EVIDENCE":
                     child.status = "WEAK"
+
+                    print("⚠ Knowledge gap detected → expanding reasoning")
 
                     if q not in self.state.unresolved_questions:
                         self.state.unresolved_questions.append(q)
@@ -79,7 +86,7 @@ class RecursiveController:
                                 if dq not in self.state.unresolved_questions:
                                     self.state.unresolved_questions.append(dq)
 
-            # ---- FIXED COVERAGE CALCULATION ----
+            # ---- COVERAGE UPDATE ----
             unique_total = len(self.state.explored_topics) + len(self.state.unresolved_questions)
             self.state.update_coverage(
                 explored=len(self.state.explored_topics),
@@ -91,8 +98,19 @@ class RecursiveController:
             self.state.update_confidence(avg_conf)
             self.state.next_iteration()
 
-            print("System Confidence:", round(self.state.reasoning_confidence, 3))
+            # ---- CONFIDENCE TREND ----
+            if self.state.reasoning_confidence > last_conf:
+                trend = "⬆ Improving"
+            elif self.state.reasoning_confidence < last_conf:
+                trend = "⬇ Dropped"
+            else:
+                trend = "→ Stable"
+
+            last_conf = self.state.reasoning_confidence
+
+            print("\nSystem Confidence:", round(self.state.reasoning_confidence, 3))
             print("Coverage:", round(self.state.coverage, 3))
             print("Improvement Delta:", round(self.state.improvement_delta, 3))
+            print("Confidence Trend:", trend)
 
-        print("\n=== CONVERGED ===")
+        print("\n🧠 Stable reasoning achieved — convergence reached")
