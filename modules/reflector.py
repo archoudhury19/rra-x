@@ -1,12 +1,13 @@
-import random
-
 def evaluate_reasoning(question, evidence):
-    # TEMP simulated evaluation
-    score = random.uniform(0.4, 0.9)
 
-    if score > 0.75:
-        return "SUFFICIENT", score
-    elif score > 0.55:
-        return "NEEDS_EXPANSION", score
+    if not evidence or len(evidence) < 50:
+        return "LOW_EVIDENCE", 0.4
+
+    length_score = min(len(evidence) / 500, 1.0)
+
+    if length_score > 0.75:
+        return "SUFFICIENT", 0.8 + (0.1 * length_score)
+    elif length_score > 0.45:
+        return "NEEDS_EXPANSION", 0.6 + (0.1 * length_score)
     else:
-        return "LOW_EVIDENCE", score
+        return "LOW_EVIDENCE", 0.45

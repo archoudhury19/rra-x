@@ -1,1 +1,2 @@
-MISSION = "Recursive Reasoning Systems"
+MISSION = "Artificial Intelligence"
+

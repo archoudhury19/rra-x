@@ -1,6 +1,8 @@
 from modules.planner import generate_subquestions
 from modules.reflector import evaluate_reasoning
 from core.convergence import check_convergence
+from modules.search import search_web
+from modules.evidence import extract_evidence
 
 
 class RecursiveController:
@@ -19,13 +21,21 @@ class RecursiveController:
             for q in sub_questions:
                 print("Planning:", q)
 
-                # Simulated evidence
-                evidence = f"Evidence about {q}"
+                # ---- REAL GROUNDED SEARCH ----
+                snippets = search_web(q)
+                evidence_list = extract_evidence(snippets)
 
-                result, score = evaluate_reasoning(q, evidence)
+                if evidence_list:
+                    evidence_text = " ".join(evidence_list)
+                else:
+                    evidence_text = ""
 
+                # ---- REFLECTION ----
+                result, score = evaluate_reasoning(q, evidence_text)
+
+                # ---- UPDATE TREE ----
                 child = self.tree.add_child(current_node, q, current_node.depth + 1)
-                child.evidence.append(evidence)
+                child.evidence.append(evidence_text)
                 child.confidence = score
 
                 print("Reflection:", result, "| Confidence:", round(score, 2))
@@ -37,7 +47,7 @@ class RecursiveController:
                 else:
                     child.status = "EXPANDED"
 
-            # Simulated confidence update
+            # ---- SYSTEM CONFIDENCE UPDATE ----
             avg_conf = sum(n.confidence for n in self.tree.nodes) / len(self.tree.nodes)
             self.state.update_confidence(avg_conf)
             self.state.next_iteration()
