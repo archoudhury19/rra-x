@@ -21,7 +21,7 @@ class RecursiveController:
         self.gap_counter = 0
 
     # =====================================================
-    # NORMAL RUN (Terminal Mode)
+    # NORMAL RUN
     # =====================================================
     def run(self):
         for _ in self.run_stream(print_logs=True):
@@ -33,7 +33,7 @@ class RecursiveController:
         print("Trust Level: HIGH")
 
     # =====================================================
-    # LIVE STREAM RUN (UI Mode)
+    # STREAM RUN (UI)
     # =====================================================
     def run_stream(self, print_logs=False):
         current_node = self.tree.root
@@ -46,6 +46,7 @@ class RecursiveController:
                 print(f"Confidence: {round(self.state.reasoning_confidence, 3)}")
                 print(f"Coverage: {round(self.state.coverage, 3)}")
 
+            # ---------- REFINEMENT-AWARE PLANNING ----------
             sub_questions = generate_subquestions(self.state)
 
             for q in sub_questions:
@@ -68,7 +69,7 @@ class RecursiveController:
                 if print_logs:
                     print("Reflection:", result, "| Confidence:", round(score, 2))
 
-                # ---- STATUS ----
+                # ---------- STATUS ----------
                 if result == "SUFFICIENT":
                     child.status = "CONVERGED"
                     self.state.explored_topics.add(q)
@@ -76,11 +77,12 @@ class RecursiveController:
                 elif result == "LOW_EVIDENCE":
                     child.status = "WEAK"
                     self.gap_counter += 1
-                    self.state.unresolved_questions.append(q)
+
+                    if q not in self.state.unresolved_questions:
+                        self.state.unresolved_questions.append(q)
 
                     if print_logs:
                         print("⚠ Knowledge gap detected")
-                        print(f"⚠ Total gaps: {self.gap_counter}")
 
                 elif result == "NEEDS_EXPANSION":
                     child.status = "EXPANDED"
@@ -114,9 +116,10 @@ class RecursiveController:
                             if d_result == "SUFFICIENT":
                                 self.state.explored_topics.add(dq)
                             else:
-                                self.state.unresolved_questions.append(dq)
+                                if dq not in self.state.unresolved_questions:
+                                    self.state.unresolved_questions.append(dq)
 
-            # ---- COVERAGE UPDATE ----
+            # ---------- COVERAGE ----------
             unique_total = (
                 len(self.state.explored_topics)
                 + len(self.state.unresolved_questions)
@@ -127,18 +130,23 @@ class RecursiveController:
                 total=max(unique_total, 1),
             )
 
-            # ---- CONFIDENCE UPDATE ----
+            # ---------- CONFIDENCE ----------
             avg_conf = sum(n.confidence for n in self.tree.nodes) / len(
                 self.tree.nodes
             )
             self.state.update_confidence(avg_conf)
-            self.state.next_iteration()
 
-            # ---- SELF-CORRECTION ----
+            # ---------- STEP-1 REFINEMENT ----------
+            self.state.update_refinement()
+            self.state.save_snapshot()
+
+            # ---------- SELF-CORRECTION ----------
             if detect_contradiction(self.state, last_conf):
                 repair_reasoning(self.state)
 
-            # ---- TREND ----
+            self.state.next_iteration()
+
+            # ---------- TREND ----------
             if print_logs:
                 if self.state.reasoning_confidence > last_conf:
                     trend = "⬆ Improving"
@@ -150,9 +158,10 @@ class RecursiveController:
                 print("\nSystem Confidence:", round(self.state.reasoning_confidence, 3))
                 print("Coverage:", round(self.state.coverage, 3))
                 print("Improvement Delta:", round(self.state.improvement_delta, 3))
+                print("Refinement Score:", self.state.refinement_score)
                 print("Confidence Trend:", trend)
 
             last_conf = self.state.reasoning_confidence
 
-            # 🔴 STREAM STATE TO UI
+            # ---------- STREAM ----------
             yield self.state, self.tree
