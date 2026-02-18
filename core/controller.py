@@ -7,10 +7,6 @@ from core.repair import detect_contradiction, repair_reasoning
 
 
 def get_adaptive_depth(conf):
-    """
-    Adaptive reasoning depth (RLM behavior)
-    Think deeper when uncertain, shallow when confident
-    """
     if conf < 0.4:
         return 3
     elif conf < 0.7:
@@ -24,20 +20,38 @@ class RecursiveController:
         self.tree = tree
         self.gap_counter = 0
 
+    # =====================================================
+    # NORMAL RUN (Terminal Mode)
+    # =====================================================
     def run(self):
+        for _ in self.run_stream(print_logs=True):
+            pass
+
+        print("\n🧠 Stable reasoning achieved — convergence reached")
+        print("System Status: SELF-CONSISTENT")
+        print("Reasoning Mode: RECURSIVE + SELF-CORRECTING")
+        print("Trust Level: HIGH")
+
+    # =====================================================
+    # LIVE STREAM RUN (UI Mode)
+    # =====================================================
+    def run_stream(self, print_logs=False):
         current_node = self.tree.root
         last_conf = self.state.reasoning_confidence
 
         while not check_convergence(self.state):
 
-            print(f"\n🔁 Iteration {self.state.iteration_count}")
-            print(f"Confidence: {round(self.state.reasoning_confidence, 3)}")
-            print(f"Coverage: {round(self.state.coverage, 3)}")
+            if print_logs:
+                print(f"\n🔁 Iteration {self.state.iteration_count}")
+                print(f"Confidence: {round(self.state.reasoning_confidence, 3)}")
+                print(f"Coverage: {round(self.state.coverage, 3)}")
 
             sub_questions = generate_subquestions(self.state)
 
             for q in sub_questions:
-                print("\nPlanning:", q)
+
+                if print_logs:
+                    print("\nPlanning:", q)
 
                 # ---- SEARCH ----
                 snippets = search_web(q)
@@ -51,24 +65,22 @@ class RecursiveController:
                 child.evidence.append(evidence_text)
                 child.confidence = score
 
-                print("Reflection:", result, "| Confidence:", round(score, 2))
+                if print_logs:
+                    print("Reflection:", result, "| Confidence:", round(score, 2))
 
-                # ---- STATUS HANDLING ----
+                # ---- STATUS ----
                 if result == "SUFFICIENT":
                     child.status = "CONVERGED"
-
-                    if q not in self.state.explored_topics:
-                        self.state.explored_topics.add(q)
+                    self.state.explored_topics.add(q)
 
                 elif result == "LOW_EVIDENCE":
                     child.status = "WEAK"
-
                     self.gap_counter += 1
-                    print("⚠ Knowledge gap detected → expanding reasoning")
-                    print(f"⚠ Knowledge gaps so far: {self.gap_counter}")
+                    self.state.unresolved_questions.append(q)
 
-                    if q not in self.state.unresolved_questions:
-                        self.state.unresolved_questions.append(q)
+                    if print_logs:
+                        print("⚠ Knowledge gap detected")
+                        print(f"⚠ Total gaps: {self.gap_counter}")
 
                 elif result == "NEEDS_EXPANSION":
                     child.status = "EXPANDED"
@@ -77,7 +89,6 @@ class RecursiveController:
                         self.state.reasoning_confidence
                     )
 
-                    # ---- RECURSIVE EXPANSION ----
                     if child.depth < adaptive_depth:
                         deeper_questions = [
                             f"Explain deeper: {q}",
@@ -91,9 +102,7 @@ class RecursiveController:
                                 " ".join(evidence_list) if evidence_list else ""
                             )
 
-                            d_result, d_score = evaluate_reasoning(
-                                dq, deeper_text
-                            )
+                            d_result, d_score = evaluate_reasoning(dq, deeper_text)
 
                             subchild = self.tree.add_child(
                                 child, dq, child.depth + 1
@@ -103,17 +112,16 @@ class RecursiveController:
                             subchild.status = d_result
 
                             if d_result == "SUFFICIENT":
-                                if dq not in self.state.explored_topics:
-                                    self.state.explored_topics.add(dq)
+                                self.state.explored_topics.add(dq)
                             else:
-                                if dq not in self.state.unresolved_questions:
-                                    self.state.unresolved_questions.append(dq)
+                                self.state.unresolved_questions.append(dq)
 
             # ---- COVERAGE UPDATE ----
             unique_total = (
                 len(self.state.explored_topics)
                 + len(self.state.unresolved_questions)
             )
+
             self.state.update_coverage(
                 explored=len(self.state.explored_topics),
                 total=max(unique_total, 1),
@@ -126,27 +134,25 @@ class RecursiveController:
             self.state.update_confidence(avg_conf)
             self.state.next_iteration()
 
-            # ---- SELF CORRECTION ----
+            # ---- SELF-CORRECTION ----
             if detect_contradiction(self.state, last_conf):
                 repair_reasoning(self.state)
 
-            # ---- CONFIDENCE TREND ----
-            if self.state.reasoning_confidence > last_conf:
-                trend = "⬆ Improving"
-            elif self.state.reasoning_confidence < last_conf:
-                trend = "⬇ Dropped"
-            else:
-                trend = "→ Stable"
+            # ---- TREND ----
+            if print_logs:
+                if self.state.reasoning_confidence > last_conf:
+                    trend = "⬆ Improving"
+                elif self.state.reasoning_confidence < last_conf:
+                    trend = "⬇ Dropped"
+                else:
+                    trend = "→ Stable"
+
+                print("\nSystem Confidence:", round(self.state.reasoning_confidence, 3))
+                print("Coverage:", round(self.state.coverage, 3))
+                print("Improvement Delta:", round(self.state.improvement_delta, 3))
+                print("Confidence Trend:", trend)
 
             last_conf = self.state.reasoning_confidence
 
-            print("\nSystem Confidence:", round(self.state.reasoning_confidence, 3))
-            print("Coverage:", round(self.state.coverage, 3))
-            print("Improvement Delta:", round(self.state.improvement_delta, 3))
-            print("Confidence Trend:", trend)
-
-        # ---- FINAL SYSTEM IDENTITY ----
-        print("\n🧠 Stable reasoning achieved — convergence reached")
-        print("System Status: SELF-CONSISTENT")
-        print("Reasoning Mode: RECURSIVE + SELF-CORRECTING")
-        print("Trust Level: HIGH")
+            # 🔴 STREAM STATE TO UI
+            yield self.state, self.tree

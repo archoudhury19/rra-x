@@ -3,8 +3,8 @@ from memory.tree import KnowledgeTree
 from core.controller import RecursiveController
 from config import MISSION
 from core.report import generate_report
-from visualize.tree_viz import visualize_tree
-from core.verify import verify_conclusion   # <-- ADD THIS
+from core.verify import verify_conclusion
+from ui.dashboard import run_dashboard
 
 
 def main():
@@ -12,16 +12,13 @@ def main():
     tree = KnowledgeTree(MISSION)
 
     controller = RecursiveController(state, tree)
-    controller.run()
 
-    # ---- FINAL REPORT ----
+    # STREAM reasoning into dashboard
+    run_dashboard(controller, state, tree)
+
+    # Final report after convergence
     generate_report(state, tree)
-
-    # ---- VISUALIZATION ----
-    visualize_tree(tree)
-
-    # ---- SELF VERIFICATION ----
-    verify_conclusion(state)   # <-- ADD THIS
+    verify_conclusion(state)
 
 
 if __name__ == "__main__":
