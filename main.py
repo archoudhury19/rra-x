@@ -2,6 +2,8 @@ from core.state import ReasoningState
 from memory.tree import KnowledgeTree
 from core.controller import RecursiveController
 from config import MISSION
+from core.report import generate_report
+from visualize.tree_viz import visualize_tree
 
 
 def main():
@@ -10,6 +12,12 @@ def main():
 
     controller = RecursiveController(state, tree)
     controller.run()
+
+    # ---- FINAL REPORT ----
+    generate_report(state, tree)
+
+    # ---- VISUALIZATION ----
+    visualize_tree(tree)
 
 
 if __name__ == "__main__":
