@@ -6,7 +6,13 @@ from modules.evidence import extract_evidence
 from core.repair import detect_contradiction, repair_reasoning
 
 
-def get_adaptive_depth(conf):
+# =====================================================
+# ADAPTIVE DEPTH (Step-3)
+# =====================================================
+def get_adaptive_depth(conf, stagnation):
+    # If reasoning stuck → force deeper thinking
+    if stagnation >= 2:
+        return 4
     if conf < 0.4:
         return 3
     elif conf < 0.7:
@@ -46,7 +52,6 @@ class RecursiveController:
                 print(f"Confidence: {round(self.state.reasoning_confidence, 3)}")
                 print(f"Coverage: {round(self.state.coverage, 3)}")
 
-            # ---------- REFINEMENT-AWARE PLANNING ----------
             sub_questions = generate_subquestions(self.state)
 
             for q in sub_questions:
@@ -54,12 +59,12 @@ class RecursiveController:
                 if print_logs:
                     print("\nPlanning:", q)
 
-                # ---- SEARCH ----
+                # ---------- SEARCH ----------
                 snippets = search_web(q)
                 evidence_list = extract_evidence(snippets)
                 evidence_text = " ".join(evidence_list) if evidence_list else ""
 
-                # ---- REFLECTION ----
+                # ---------- REFLECTION ----------
                 result, score = evaluate_reasoning(q, evidence_text)
 
                 child = self.tree.add_child(current_node, q, current_node.depth + 1)
@@ -77,9 +82,7 @@ class RecursiveController:
                 elif result == "LOW_EVIDENCE":
                     child.status = "WEAK"
                     self.gap_counter += 1
-
-                    if q not in self.state.unresolved_questions:
-                        self.state.unresolved_questions.append(q)
+                    self.state.unresolved_questions.append(q)
 
                     if print_logs:
                         print("⚠ Knowledge gap detected")
@@ -87,8 +90,10 @@ class RecursiveController:
                 elif result == "NEEDS_EXPANSION":
                     child.status = "EXPANDED"
 
+                    # 🔴 Step-3 Adaptive Depth
                     adaptive_depth = get_adaptive_depth(
-                        self.state.reasoning_confidence
+                        self.state.reasoning_confidence,
+                        self.state.stagnation_counter
                     )
 
                     if child.depth < adaptive_depth:
@@ -100,15 +105,11 @@ class RecursiveController:
                         for dq in deeper_questions:
                             snippets = search_web(dq)
                             evidence_list = extract_evidence(snippets)
-                            deeper_text = (
-                                " ".join(evidence_list) if evidence_list else ""
-                            )
+                            deeper_text = " ".join(evidence_list) if evidence_list else ""
 
                             d_result, d_score = evaluate_reasoning(dq, deeper_text)
 
-                            subchild = self.tree.add_child(
-                                child, dq, child.depth + 1
-                            )
+                            subchild = self.tree.add_child(child, dq, child.depth + 1)
                             subchild.evidence.append(deeper_text)
                             subchild.confidence = d_score
                             subchild.status = d_result
@@ -116,29 +117,22 @@ class RecursiveController:
                             if d_result == "SUFFICIENT":
                                 self.state.explored_topics.add(dq)
                             else:
-                                if dq not in self.state.unresolved_questions:
-                                    self.state.unresolved_questions.append(dq)
+                                self.state.unresolved_questions.append(dq)
 
             # ---------- COVERAGE ----------
-            unique_total = (
-                len(self.state.explored_topics)
-                + len(self.state.unresolved_questions)
-            )
-
+            unique_total = len(self.state.explored_topics) + len(self.state.unresolved_questions)
             self.state.update_coverage(
                 explored=len(self.state.explored_topics),
                 total=max(unique_total, 1),
             )
 
             # ---------- CONFIDENCE ----------
-            avg_conf = sum(n.confidence for n in self.tree.nodes) / len(
-                self.tree.nodes
-            )
+            avg_conf = sum(n.confidence for n in self.tree.nodes) / len(self.tree.nodes)
             self.state.update_confidence(avg_conf)
 
-            # ---------- STEP-1 REFINEMENT ----------
-            self.state.update_refinement()
-            self.state.save_snapshot()
+            # 🔴 Step-3 Stagnation Trigger
+            if self.state.stagnation_counter >= 2:
+                print("🧠 Reasoning stagnation detected → forcing deeper recursive thinking")
 
             # ---------- SELF-CORRECTION ----------
             if detect_contradiction(self.state, last_conf):
@@ -158,10 +152,9 @@ class RecursiveController:
                 print("\nSystem Confidence:", round(self.state.reasoning_confidence, 3))
                 print("Coverage:", round(self.state.coverage, 3))
                 print("Improvement Delta:", round(self.state.improvement_delta, 3))
-                print("Refinement Score:", self.state.refinement_score)
+                print("Stagnation Counter:", self.state.stagnation_counter)
                 print("Confidence Trend:", trend)
 
             last_conf = self.state.reasoning_confidence
 
-            # ---------- STREAM ----------
             yield self.state, self.tree
