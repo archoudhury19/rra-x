@@ -4,6 +4,8 @@ from core.convergence import check_convergence
 from modules.search import search_web
 from modules.evidence import extract_evidence
 
+MAX_DEPTH = 2
+
 
 class RecursiveController:
     def __init__(self, state, tree):
@@ -21,38 +23,76 @@ class RecursiveController:
             for q in sub_questions:
                 print("Planning:", q)
 
-                # ---- REAL GROUNDED SEARCH ----
+                # ---- SEARCH ----
                 snippets = search_web(q)
                 evidence_list = extract_evidence(snippets)
-
-                if evidence_list:
-                    evidence_text = " ".join(evidence_list)
-                else:
-                    evidence_text = ""
+                evidence_text = " ".join(evidence_list) if evidence_list else ""
 
                 # ---- REFLECTION ----
                 result, score = evaluate_reasoning(q, evidence_text)
 
-                # ---- UPDATE TREE ----
                 child = self.tree.add_child(current_node, q, current_node.depth + 1)
                 child.evidence.append(evidence_text)
                 child.confidence = score
 
                 print("Reflection:", result, "| Confidence:", round(score, 2))
 
+                # ---- STATUS HANDLING ----
                 if result == "SUFFICIENT":
                     child.status = "CONVERGED"
+
+                    if q not in self.state.explored_topics:
+                        self.state.explored_topics.add(q)
+
                 elif result == "LOW_EVIDENCE":
                     child.status = "WEAK"
-                else:
+
+                    if q not in self.state.unresolved_questions:
+                        self.state.unresolved_questions.append(q)
+
+                elif result == "NEEDS_EXPANSION":
                     child.status = "EXPANDED"
 
-            # ---- SYSTEM CONFIDENCE UPDATE ----
+                    # ---- RECURSIVE EXPANSION ----
+                    if child.depth < MAX_DEPTH:
+                        deeper_questions = [
+                            f"Explain deeper: {q}",
+                            f"Why is this important: {q}",
+                        ]
+
+                        for dq in deeper_questions:
+                            snippets = search_web(dq)
+                            evidence_list = extract_evidence(snippets)
+                            deeper_text = " ".join(evidence_list) if evidence_list else ""
+
+                            d_result, d_score = evaluate_reasoning(dq, deeper_text)
+
+                            subchild = self.tree.add_child(child, dq, child.depth + 1)
+                            subchild.evidence.append(deeper_text)
+                            subchild.confidence = d_score
+                            subchild.status = d_result
+
+                            if d_result == "SUFFICIENT":
+                                if dq not in self.state.explored_topics:
+                                    self.state.explored_topics.add(dq)
+                            else:
+                                if dq not in self.state.unresolved_questions:
+                                    self.state.unresolved_questions.append(dq)
+
+            # ---- FIXED COVERAGE CALCULATION ----
+            unique_total = len(self.state.explored_topics) + len(self.state.unresolved_questions)
+            self.state.update_coverage(
+                explored=len(self.state.explored_topics),
+                total=max(unique_total, 1),
+            )
+
+            # ---- CONFIDENCE UPDATE ----
             avg_conf = sum(n.confidence for n in self.tree.nodes) / len(self.tree.nodes)
             self.state.update_confidence(avg_conf)
             self.state.next_iteration()
 
             print("System Confidence:", round(self.state.reasoning_confidence, 3))
+            print("Coverage:", round(self.state.coverage, 3))
             print("Improvement Delta:", round(self.state.improvement_delta, 3))
 
         print("\n=== CONVERGED ===")
