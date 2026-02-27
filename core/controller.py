@@ -7,7 +7,7 @@ from core.repair import detect_contradiction, repair_reasoning
 
 
 # =====================================================
-# ADAPTIVE DEPTH (Step-3)
+# ADAPTIVE DEPTH
 # =====================================================
 def get_adaptive_depth(conf, stagnation):
     if stagnation >= 2:
@@ -17,6 +17,22 @@ def get_adaptive_depth(conf, stagnation):
     elif conf < 0.7:
         return 2
     return 1
+
+
+# =====================================================
+# GLOBAL INTELLIGENCE SCORE (Step-5.4)
+# =====================================================
+def compute_intelligence(state):
+    stability = 1.0 - min(state.improvement_delta, 1.0)
+
+    intelligence = (
+        0.4 * state.reasoning_confidence
+        + 0.3 * state.coverage
+        + 0.2 * state.refinement_score
+        + 0.1 * stability
+    )
+
+    return round(intelligence, 3)
 
 
 class RecursiveController:
@@ -34,7 +50,7 @@ class RecursiveController:
 
         print("\n🧠 Stable reasoning achieved — convergence reached")
         print("System Status: SELF-CONSISTENT")
-        print("Reasoning Mode: RECURSIVE + MULTI-BRANCH SEARCH")
+        print("Reasoning Mode: RECURSIVE + MULTI-BRANCH + SELF-CORRECTING")
         print("Trust Level: HIGH")
 
     # =====================================================
@@ -93,13 +109,13 @@ class RecursiveController:
 
                     adaptive_depth = get_adaptive_depth(
                         self.state.reasoning_confidence,
-                        self.state.stagnation_counter
+                        self.state.stagnation_counter,
                     )
 
                     if child.depth < adaptive_depth:
 
                         # =====================================================
-                        # STEP-4 MULTI-BRANCH REASONING
+                        # MULTI-BRANCH REASONING (Step-4)
                         # =====================================================
                         candidate_branches = [
                             f"Explain deeper: {q}",
@@ -110,22 +126,18 @@ class RecursiveController:
                         branch_results = []
 
                         for dq in candidate_branches:
-
                             snippets = search_web(dq)
                             evidence_list = extract_evidence(snippets)
                             deeper_text = " ".join(evidence_list) if evidence_list else ""
 
                             d_result, d_score = evaluate_reasoning(dq, deeper_text)
-
                             branch_results.append((dq, deeper_text, d_result, d_score))
 
-                        # ---------- SORT BRANCHES BY SCORE ----------
+                        # ---------- SORT BEST BRANCHES ----------
                         branch_results.sort(key=lambda x: x[3], reverse=True)
-
-                        TOP_K = 2  # keep best reasoning paths
+                        TOP_K = 2
 
                         for dq, deeper_text, d_result, d_score in branch_results[:TOP_K]:
-
                             subchild = self.tree.add_child(child, dq, child.depth + 1)
                             subchild.evidence.append(deeper_text)
                             subchild.confidence = d_score
@@ -136,40 +148,58 @@ class RecursiveController:
                             else:
                                 self.state.unresolved_questions.append(dq)
 
-                        # ---------- PRUNE WEAK BRANCH ----------
                         if len(branch_results) > TOP_K and print_logs:
                             print("✂ Weak reasoning branch pruned")
 
             # =====================================================
-            # COVERAGE
+            # COVERAGE UPDATE
             # =====================================================
-            unique_total = len(self.state.explored_topics) + len(self.state.unresolved_questions)
+            unique_total = len(self.state.explored_topics) + len(
+                self.state.unresolved_questions
+            )
             self.state.update_coverage(
                 explored=len(self.state.explored_topics),
                 total=max(unique_total, 1),
             )
 
             # =====================================================
-            # CONFIDENCE
+            # CONFIDENCE UPDATE
             # =====================================================
-            avg_conf = sum(n.confidence for n in self.tree.nodes) / len(self.tree.nodes)
+            avg_conf = sum(n.confidence for n in self.tree.nodes) / len(
+                self.tree.nodes
+            )
             self.state.update_confidence(avg_conf)
 
-            if self.state.stagnation_counter >= 2 and print_logs:
-                print("🧠 Reasoning stagnation detected → forcing deeper recursive thinking")
+            # =====================================================
+            # REFINEMENT + SNAPSHOT (Step-1)
+            # =====================================================
+            self.state.update_refinement()
+            self.state.save_snapshot()
 
             # =====================================================
-            # SELF-CORRECTION
+            # STABILITY DAMPING (Step-5.4)
+            # =====================================================
+            if self.state.improvement_delta > 0.25:
+                self.state.reasoning_confidence *= 0.97  # damp spikes
+
+            # =====================================================
+            # CONTRADICTION REPAIR
             # =====================================================
             if detect_contradiction(self.state, last_conf):
                 repair_reasoning(self.state)
+
+            # =====================================================
+            # INTELLIGENCE SCORE
+            # =====================================================
+            self.state.intelligence_score = compute_intelligence(self.state)
 
             self.state.next_iteration()
 
             if print_logs:
                 print("\nSystem Confidence:", round(self.state.reasoning_confidence, 3))
                 print("Coverage:", round(self.state.coverage, 3))
-                print("Improvement Delta:", round(self.state.improvement_delta, 3))
+                print("Refinement:", round(self.state.refinement_score, 3))
+                print("Intelligence:", self.state.intelligence_score)
                 print("Stagnation Counter:", self.state.stagnation_counter)
 
             last_conf = self.state.reasoning_confidence
